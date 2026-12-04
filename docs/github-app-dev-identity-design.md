@@ -47,11 +47,12 @@ After creation and installation, note:
 - **App ID** — visible on the app's settings page (General tab, "About" section)
 - **Installation ID** — visible in the URL when configuring the installation (`/installations/NNNNN`)
 
-Store both in the claude-dev repo (`github-app/config`):
+Store them in the claude-dev repo (`github-app/config`), with each installation the bot may use in `INSTALLATIONS` (claude-dev#35):
 
 ```
 APP_ID=XXXXXX
 INSTALLATION_ID=YYYYYY
+INSTALLATIONS="owner:YYYYYY other-org:ZZZZZZ"
 PRIVATE_KEY=~/.claude/github-app/claude-dev.pem
 ```
 
@@ -64,12 +65,12 @@ This file is safe to commit — it contains only IDs and a path, not secrets. Th
 ### How it works
 
 1. Build a JWT (RS256-signed) with the App ID as `iss` claim, 10-minute expiry
-2. Choose the installation by the owner of the repo being worked on (claude-dev#35): an installation's token reaches only its own account's repos, and the app is installed on more than one account (cmeans, the credential-lockbox org). The owner is the script's argument (`OWNER` or `OWNER/REPO`), else `$GH_APP_OWNER`, else `origin`'s owner in the current directory; with none, the configured `INSTALLATION_ID`. The owner must be listed in `github-app/config`'s `INSTALLATIONS` (owner:id pairs): the app is public, so any account can install it, and an unlisted owner gets no token. Asked for by argument or `$GH_APP_OWNER`, an unlisted owner is an error; when it only came from `origin` (an upstream clone), the configured installation is used, with a warning. A new account, or a reinstall (a new id), is a one-line change to `INSTALLATIONS`.
+2. Choose the installation by the owner of the repo being worked on (claude-dev#35): an installation's token reaches only its own account's repos, and the app is installed on more than one account (cmeans, the credential-lockbox org). The owner is the script's argument (`OWNER` or `OWNER/REPO`), else `$GH_APP_OWNER`, else `origin`'s owner in the current directory; with none, the configured `INSTALLATION_ID`. The owner must be listed in `github-app/config`'s `INSTALLATIONS` (owner:id pairs): the app is public, so any account can install it, and an unlisted owner gets no token. Asked for by argument or `$GH_APP_OWNER`, an unlisted owner is an error; when it only came from `origin` (an upstream clone), the configured installation is used, with a warning. A new account, or a reinstall (a new id), is a one-line change to `INSTALLATIONS` (a reinstall on cmeans changes `INSTALLATION_ID` too).
 3. POST to `https://api.github.com/app/installations/{id}/access_tokens` with the JWT as Bearer auth
 4. Extract the `token` field from the JSON response
 5. Print the token to stdout (callers capture it)
 
-`activate.sh` calls it with no argument, so the session's `GH_TOKEN` is for the owner of the repo it's started in. The git credential helper mints per push for the pushed repo's owner (the rendered config sets `credential.useHttpPath`, so git passes the repo path), falling back to `GH_TOKEN`; one session can push under two owners. `gh` calls use `GH_TOKEN`, so a `gh` call to another owner's repo needs `GH_TOKEN=$(get-token.sh OWNER/REPO) gh …`.
+`activate.sh` calls it with no argument, so the session's `GH_TOKEN` is for the owner of the repo it's started in. The git credential helper mints per push for the pushed repo's owner (the rendered config sets `credential.useHttpPath`, so git passes the repo path), falling back to `GH_TOKEN`; one session can push under two owners. `gh` calls use `GH_TOKEN`, so a `gh` call to another owner's repo needs `t=$(get-token.sh OWNER/REPO) && GH_TOKEN=$t gh …` (never `GH_TOKEN=$(…) gh …`, which runs `gh` as the keyring account when the mint fails).
 
 ### Dependencies
 
@@ -127,7 +128,7 @@ Chris's own commits (outside Claude Code) are unaffected — they continue using
 
 | Path | Purpose |
 |------|---------|
-| `claude-dev/github-app/config` | App ID, Installation ID, key path (committed) |
+| `claude-dev/github-app/config` | App ID, default Installation ID, the allowed installations (`INSTALLATIONS`), key path (committed) |
 | `~/.claude/github-app/claude-dev.pem` | RSA private key (chmod 600, NOT in repo) |
 | `claude-dev/github-app/get-token.sh` | Token generation script (chmod 755, committed) |
 | `claude-dev/.gitignore` | Prevents accidental commit of secrets |

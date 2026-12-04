@@ -534,7 +534,9 @@ it and continue to read `~/.gitconfig` as the human.
 - `GH_TOKEN` reaches only the repos of one owner: the one whose repo the
   session started in (claude-dev#35). A `gh` call to another owner's repo
   fails with "Resource not accessible by integration"; run that call with a
-  token for its owner, `GH_TOKEN=$(~/github.com/cmeans/claude-dev/github-app/get-token.sh <owner>/<repo>) gh …`.
+  token for its owner: `t=$(~/github.com/cmeans/claude-dev/github-app/get-token.sh <owner>/<repo>) && GH_TOKEN=$t gh …`
+  (never `GH_TOKEN=$(…) gh …`: a failed mint leaves `GH_TOKEN` empty, and `gh` then runs as the
+  keyring's `cmeans`).
   Pushes need nothing: the credential helper picks the owner per push. An
   owner not in `github-app/config`'s `INSTALLATIONS` gets no token: ask the
   maintainer.

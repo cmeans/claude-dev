@@ -43,7 +43,7 @@ if [[ -z "$target" ]]; then
   if [[ "$url_lc" =~ $re ]]; then
     target="${BASH_REMATCH[4]}"
   elif [[ "$url_lc" == *github.com* ]]; then
-    echo "Warning: can't read the owner from origin ($url); using the configured installation" >&2
+    echo "Warning: can't read the owner from origin (${url/:\/\/*@/://}); using the configured installation" >&2
   fi
 fi
 
@@ -62,14 +62,17 @@ fi
 owner_lc="$(printf '%s' "$owner" | tr '[:upper:]' '[:lower:]')"
 
 # --- Which installation ------------------------------------------------------
-installation=""
+installation="" source_var="INSTALLATION_ID"
 if [[ -n "$owner" ]]; then
   for pair in ${INSTALLATIONS:-}; do
     o="$(printf '%s' "${pair%%:*}" | tr '[:upper:]' '[:lower:]')"
-    if [[ "$o" == "$owner_lc" && "${pair#*:}" =~ ^[0-9]+$ ]]; then
-      installation="${pair#*:}"
-      break
+    [[ "$o" == "$owner_lc" ]] || continue
+    if ! [[ "${pair#*:}" =~ ^[0-9]+$ ]]; then
+      echo "Error: github-app/config's INSTALLATIONS lists $owner, but its id isn't a number: $pair" >&2
+      exit 1
     fi
+    installation="${pair#*:}" source_var="INSTALLATIONS"
+    break
   done
   if [[ -z "$installation" ]]; then
     msg="$owner isn't in github-app/config's INSTALLATIONS (the owners this bot may get a token for)"
@@ -109,7 +112,7 @@ if [[ "$STATUS" != 201 || -z "$TOKEN" ]]; then
   echo "Error: Failed to get an installation token for installation $installation${owner:+ ($owner)}: HTTP $STATUS" >&2
   echo "$BODY" >&2
   if [[ "$STATUS" == 404 ]]; then
-    echo "If the app was reinstalled, its installation id changed: update INSTALLATIONS in github-app/config." >&2
+    echo "If the app was reinstalled, its installation id changed: update $source_var in github-app/config (a reinstall on cmeans changes both INSTALLATION_ID and its INSTALLATIONS entry)." >&2
   fi
   exit 1
 fi

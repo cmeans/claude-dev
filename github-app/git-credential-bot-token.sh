@@ -41,7 +41,16 @@ case "$OP" in
       # If that mint fails, fall back to $GH_TOKEN, as before.
       TOKEN=""
       if [[ "$URLPATH" =~ ^/?([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)/?$ ]]; then
-        TOKEN="$("$(dirname "$0")/get-token.sh" "${BASH_REMATCH[1]}/${BASH_REMATCH[2]%.git}" 2>/dev/null </dev/null)" || TOKEN=""
+        OWNER="${BASH_REMATCH[1]}"
+        # With an explicit owner, get-token.sh writes nothing to stderr on success, so the
+        # combined output is the token alone; on failure it's the error. Nothing touches disk.
+        if OUT="$("$(dirname "$0")/get-token.sh" "$OWNER/${BASH_REMATCH[2]%.git}" 2>&1 </dev/null)"; then
+          TOKEN="${OUT##*$'\n'}"
+        elif [[ "$OUT" != *"isn't in github-app/config's INSTALLATIONS"* ]]; then
+          # A listed owner whose mint failed: say so, since the fallback token is for
+          # another owner and the push will likely be refused (unlisted owners stay quiet).
+          echo "bot credential helper: can't mint a token for $OWNER (${OUT%%$'\n'*}); trying \$GH_TOKEN" >&2
+        fi
       fi
       TOKEN="${TOKEN:-${GH_TOKEN:-}}"
       if [[ -n "$TOKEN" ]]; then
