@@ -12,7 +12,8 @@
 #      GIT_CONFIG_GLOBAL. The curated file carries everything that defines
 #      bot git identity: user.name / user.email, gpgSign disables,
 #      pushInsteadOf for github.com (forces SSH→HTTPS for push), and the
-#      credential helper that returns $GH_TOKEN.
+#      credential helper, which returns a token for the pushed repo's owner
+#      (falling back to $GH_TOKEN).
 #
 # Why a config-file swap rather than environment-variable overrides:
 # `GIT_CONFIG_COUNT/KEY/VALUE` env vars LOSE to the user's global insteadOf

@@ -1,5 +1,11 @@
 APP_ID=3223881
 INSTALLATION_ID=120083881
+# The installations a token may be minted for, as owner:installation-id pairs (#35).
+# The app is public, so anyone can install it: get-token.sh refuses an owner not
+# listed here, rather than minting a token for any account that installed it.
+# An installation's id: `gh api /orgs/<org>/installation` or `/users/<user>/installation`
+# with the app's JWT, or the number in the installation's settings URL.
+INSTALLATIONS="cmeans:120083881 credential-lockbox:185498014"
 # Bot user ID for the installation's bot account (cmeans-claude-dev[bot]).
 # Distinct from APP_ID: APP_ID identifies the GitHub App definition; BOT_USER_ID
 # identifies the bot user account that authors commits/reviews/PRs. GitHub's

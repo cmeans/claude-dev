@@ -1,9 +1,25 @@
 #!/usr/bin/env bash
-# Generate a short-lived GitHub App installation token.
-# Prints the token to stdout. Requires: openssl, curl, jq.
+# Generate a short-lived GitHub App installation token. Prints the token to stdout.
+# Requires: openssl, curl, jq.
+#
+# Usage: get-token.sh [OWNER | OWNER/REPO]
+#
+# The app is installed on more than one account (cmeans, the credential-lockbox org),
+# and an installation's token reaches only that account's repos (#35). So the
+# installation is chosen by the owner of the repo being worked on:
+#   1. the argument, if given;
+#   2. else $GH_APP_OWNER;
+#   3. else the owner of `origin` in the current directory, if it's on github.com;
+#   4. else the configured INSTALLATION_ID (the cmeans installation), as before.
+# The owner must be one of config's INSTALLATIONS (owner:id pairs). The app is public,
+# so any account can install it; an unlisted owner gets no token. An unlisted owner is
+# an error when it was asked for (1, 2); when it only came from `origin` (an upstream
+# clone, say), the configured installation is used, with a warning on stderr.
 set -euo pipefail
+export LC_ALL=C   # the name checks below are ASCII-only
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=/dev/null
 source "$SCRIPT_DIR/config"
 
 # Expand tilde in PRIVATE_KEY path
@@ -14,32 +30,90 @@ if [[ ! -f "$PRIVATE_KEY" ]]; then
   exit 1
 fi
 
-# Build JWT header and payload
+# --- Which owner -------------------------------------------------------------
+target="${1:-${GH_APP_OWNER:-}}"
+explicit=1
+if [[ -z "$target" ]]; then
+  explicit=0
+  url="$(git remote get-url origin 2>/dev/null || true)"
+  url_lc="$(printf '%s' "$url" | tr '[:upper:]' '[:lower:]')"
+  # git@github.com:o/r, ssh://git@github.com[:22]/o/r, https://[user@]github.com/o/r,
+  # each with an optional .git and trailing slash.
+  re='^(git@github\.com:/?|ssh://git@github\.com(:22)?/|https://([^@/]+@)?github\.com/)([A-Za-z0-9-]+)/[^/]+/?$'
+  if [[ "$url_lc" =~ $re ]]; then
+    target="${BASH_REMATCH[4]}"
+  elif [[ "$url_lc" == *github.com* ]]; then
+    echo "Warning: can't read the owner from origin (${url/:\/\/*@/://}); using the configured installation" >&2
+  fi
+fi
+
+owner="${target%%/*}"
+if [[ -n "$target" ]]; then
+  repo=""
+  [[ "$target" == */* ]] && repo="${target#*/}"
+  # GitHub's rules: an owner is 1-39 letters, digits or hyphens; a repo name letters,
+  # digits, '.', '_', '-', and never '.' or '..'.
+  if ! [[ "$owner" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ ]] \
+     || { [[ "$target" == */* ]] && { ! [[ "$repo" =~ ^[A-Za-z0-9._-]{1,100}$ ]] || [[ "$repo" == . || "$repo" == .. ]]; }; }; then
+    echo "Error: not an owner or owner/repo: $target" >&2
+    exit 1
+  fi
+fi
+owner_lc="$(printf '%s' "$owner" | tr '[:upper:]' '[:lower:]')"
+
+# --- Which installation ------------------------------------------------------
+installation="" source_var="INSTALLATION_ID"
+if [[ -n "$owner" ]]; then
+  for pair in ${INSTALLATIONS:-}; do
+    o="$(printf '%s' "${pair%%:*}" | tr '[:upper:]' '[:lower:]')"
+    [[ "$o" == "$owner_lc" ]] || continue
+    if ! [[ "${pair#*:}" =~ ^[0-9]+$ ]]; then
+      echo "Error: github-app/config's INSTALLATIONS lists $owner, but its id isn't a number: $pair" >&2
+      exit 1
+    fi
+    installation="${pair#*:}" source_var="INSTALLATIONS"
+    break
+  done
+  if [[ -z "$installation" ]]; then
+    msg="$owner isn't in github-app/config's INSTALLATIONS (the owners this bot may get a token for)"
+    if (( explicit )); then
+      echo "Error: $msg" >&2
+      exit 1
+    fi
+    echo "Warning: $msg; using the configured installation" >&2
+  fi
+fi
+[[ -n "$installation" ]] || installation="$INSTALLATION_ID"
+
+# --- JWT and mint ------------------------------------------------------------
+b64url() { openssl base64 -e -A | tr '+/' '-_' | tr -d '='; }
 NOW=$(date +%s)
 IAT=$((NOW - 60))       # 60 seconds in the past to account for clock drift
 EXP=$((NOW + 600))      # 10 minute expiry (max allowed)
-
-HEADER=$(printf '{"alg":"RS256","typ":"JWT"}' | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
-PAYLOAD=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$IAT" "$EXP" "$APP_ID" | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
-
-# Sign with RSA private key
+HEADER=$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)
+PAYLOAD=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$IAT" "$EXP" "$APP_ID" | b64url)
 SIGNATURE=$(printf '%s.%s' "$HEADER" "$PAYLOAD" | \
-  openssl dgst -sha256 -sign "$PRIVATE_KEY" -binary | \
-  openssl base64 -e -A | tr '+/' '-_' | tr -d '=')
-
+  openssl dgst -sha256 -sign "$PRIVATE_KEY" -binary | b64url)
 JWT="${HEADER}.${PAYLOAD}.${SIGNATURE}"
 
-# Exchange JWT for installation token
-RESPONSE=$(curl -s -X POST \
+RESPONSE=$(curl -sS --max-time 20 -X POST -w '\n%{http_code}' \
   -H "Authorization: Bearer $JWT" \
   -H "Accept: application/vnd.github+json" \
-  "https://api.github.com/app/installations/${INSTALLATION_ID}/access_tokens")
+  -H "X-GitHub-Api-Version: 2022-11-28" \
+  "https://api.github.com/app/installations/${installation}/access_tokens") || {
+  echo "Error: GitHub unreachable minting a token for installation $installation" >&2
+  exit 1
+}
+STATUS="$(printf '%s\n' "$RESPONSE" | tail -n 1)"
+BODY="$(printf '%s\n' "$RESPONSE" | sed '$d')"
+TOKEN="$(printf '%s\n' "$BODY" | jq -r '.token // empty' 2>/dev/null || true)"
 
-TOKEN=$(echo "$RESPONSE" | jq -r '.token // empty')
-
-if [[ -z "$TOKEN" ]]; then
-  echo "Error: Failed to get installation token" >&2
-  echo "$RESPONSE" >&2
+if [[ "$STATUS" != 201 || -z "$TOKEN" ]]; then
+  echo "Error: Failed to get an installation token for installation $installation${owner:+ ($owner)}: HTTP $STATUS" >&2
+  echo "$BODY" >&2
+  if [[ "$STATUS" == 404 ]]; then
+    echo "If the app was reinstalled, its installation id changed: update $source_var in github-app/config (a reinstall on cmeans changes both INSTALLATION_ID and its INSTALLATIONS entry)." >&2
+  fi
   exit 1
 fi
 

@@ -75,6 +75,9 @@
 	# affected by this scoped block.
 	helper =
 	helper = @@SCRIPT_DIR@@/git-credential-bot-token.sh
+	# Send the repo's path to the helper, so it mints a token for that repo's
+	# owner (an installation reaches only its own account's repos, #35).
+	useHttpPath = true
 
 [credential "https://api.github.com"]
 	# api.github.com appears as a separate host in some git operations;
