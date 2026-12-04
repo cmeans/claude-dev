@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Git credential helper for cmeans-claude-dev[bot].
-# Returns the bot's installation token from $GH_TOKEN on "get" operations
-# when the target host is github.com (or api.github.com). Stays silent for
+# On "get" for github.com (or api.github.com), returns a token for the pushed
+# repo's owner, minted by get-token.sh from the path git sends (useHttpPath), or
+# $GH_TOKEN when there's no path or that mint fails. Stays silent for
 # every other host so the normal helper chain (e.g. ``credential.helper=store``)
 # can respond for non-GitHub remotes.
 #
@@ -15,6 +16,7 @@
 # store returns a human PAT (e.g. cmeans), that's the last pusher — and if the
 # same human approves, GitHub treats it as self-approval and blocks merge.
 set -u
+export LC_ALL=C   # the path check below is ASCII-only
 
 OP="${1:-}"
 
@@ -38,7 +40,7 @@ case "$OP" in
       # gets a token for that repo's owner: one session can push under two owners.
       # If that mint fails, fall back to $GH_TOKEN, as before.
       TOKEN=""
-      if [[ "$URLPATH" =~ ^/?([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)$ ]]; then
+      if [[ "$URLPATH" =~ ^/?([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)/?$ ]]; then
         TOKEN="$("$(dirname "$0")/get-token.sh" "${BASH_REMATCH[1]}/${BASH_REMATCH[2]%.git}" 2>/dev/null </dev/null)" || TOKEN=""
       fi
       TOKEN="${TOKEN:-${GH_TOKEN:-}}"

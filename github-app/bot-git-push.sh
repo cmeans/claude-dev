@@ -143,6 +143,7 @@ if [ "${#trailing[@]}" -gt 0 ]; then push_args+=("${trailing[@]}"); fi
 exec env GIT_CONFIG_GLOBAL=/dev/null git \
   -c "credential.https://github.com.helper=" \
   -c "credential.https://github.com.helper=$BOT_HELPER" \
+  -c "credential.https://github.com.useHttpPath=true" \
   -c "credential.https://api.github.com.helper=" \
   -c "credential.https://api.github.com.helper=$BOT_HELPER" \
   push "${push_args[@]}"

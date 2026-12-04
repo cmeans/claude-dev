@@ -64,7 +64,7 @@ This file is safe to commit — it contains only IDs and a path, not secrets. Th
 ### How it works
 
 1. Build a JWT (RS256-signed) with the App ID as `iss` claim, 10-minute expiry
-2. Choose the installation by the owner of the repo being worked on (claude-dev#35): an installation's token reaches only its own account's repos, and the app is installed on more than one account (cmeans, the credential-lockbox org). The owner is the script's argument (`OWNER` or `OWNER/REPO`), else `$GH_APP_OWNER`, else `origin`'s owner in the current directory; with none, the configured `INSTALLATION_ID`. An owner's installation is looked up with the JWT (`GET /repos/{owner}/{repo}/installation`, or `/orgs/{owner}/installation` then `/users/{owner}/installation`) and cached in `~/.local/state/claude-dev-gh/installations` (owner and id only). A cached id that no longer mints is looked up once more. An owner the app isn't installed for is an error when asked for by argument or `$GH_APP_OWNER`; when it only came from `origin` (an upstream clone), the configured installation is used, with a warning.
+2. Choose the installation by the owner of the repo being worked on (claude-dev#35): an installation's token reaches only its own account's repos, and the app is installed on more than one account (cmeans, the credential-lockbox org). The owner is the script's argument (`OWNER` or `OWNER/REPO`), else `$GH_APP_OWNER`, else `origin`'s owner in the current directory; with none, the configured `INSTALLATION_ID`. The owner must be listed in `github-app/config`'s `INSTALLATIONS` (owner:id pairs): the app is public, so any account can install it, and an unlisted owner gets no token. Asked for by argument or `$GH_APP_OWNER`, an unlisted owner is an error; when it only came from `origin` (an upstream clone), the configured installation is used, with a warning. A new account, or a reinstall (a new id), is a one-line change to `INSTALLATIONS`.
 3. POST to `https://api.github.com/app/installations/{id}/access_tokens` with the JWT as Bearer auth
 4. Extract the `token` field from the JSON response
 5. Print the token to stdout (callers capture it)
@@ -81,7 +81,7 @@ No Python, no npm, no external packages. Pure shell.
 
 ### Token lifetime
 
-Installation tokens are valid for 1 hour. The script generates a fresh one on each invocation; only the owner-to-installation map is cached, never a token.
+Installation tokens are valid for 1 hour. The script generates a fresh one on each invocation; nothing is cached.
 
 ## Claude Code Integration
 
