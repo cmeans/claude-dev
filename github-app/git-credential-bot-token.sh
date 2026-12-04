@@ -19,10 +19,11 @@ set -u
 OP="${1:-}"
 
 # git credentials protocol: read stdin `key=value\n…\n\n`
-HOST=""
+HOST="" URLPATH=""
 while IFS= read -r line && [[ -n "$line" ]]; do
   case "$line" in
     host=*) HOST="${line#host=}" ;;
+    path=*) URLPATH="${line#path=}" ;;
   esac
 done
 
@@ -31,9 +32,20 @@ HOST_ONLY="${HOST%%:*}"
 
 case "$OP" in
   get)
-    if [[ -n "${GH_TOKEN:-}" ]] && { [[ "$HOST_ONLY" == "github.com" ]] || [[ "$HOST_ONLY" == "api.github.com" ]]; }; then
-      printf 'username=x-access-token\n'
-      printf 'password=%s\n' "$GH_TOKEN"
+    if [[ "$HOST_ONLY" == "github.com" ]] || [[ "$HOST_ONLY" == "api.github.com" ]]; then
+      # $GH_TOKEN reaches only the repos of the owner it was minted for (#35). With
+      # credential.useHttpPath (git-global.config), git sends the repo's path, so a push
+      # gets a token for that repo's owner: one session can push under two owners.
+      # If that mint fails, fall back to $GH_TOKEN, as before.
+      TOKEN=""
+      if [[ "$URLPATH" =~ ^/?([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)$ ]]; then
+        TOKEN="$("$(dirname "$0")/get-token.sh" "${BASH_REMATCH[1]}/${BASH_REMATCH[2]%.git}" 2>/dev/null </dev/null)" || TOKEN=""
+      fi
+      TOKEN="${TOKEN:-${GH_TOKEN:-}}"
+      if [[ -n "$TOKEN" ]]; then
+        printf 'username=x-access-token\n'
+        printf 'password=%s\n' "$TOKEN"
+      fi
     fi
     # Any other host / no token: emit nothing, let the next helper in the
     # chain respond.

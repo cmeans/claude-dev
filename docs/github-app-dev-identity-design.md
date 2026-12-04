@@ -64,9 +64,12 @@ This file is safe to commit — it contains only IDs and a path, not secrets. Th
 ### How it works
 
 1. Build a JWT (RS256-signed) with the App ID as `iss` claim, 10-minute expiry
-2. POST to `https://api.github.com/app/installations/{INSTALLATION_ID}/access_tokens` with the JWT as Bearer auth
-3. Extract the `token` field from the JSON response
-4. Print the token to stdout (callers capture it)
+2. Choose the installation by the owner of the repo being worked on (claude-dev#35): an installation's token reaches only its own account's repos, and the app is installed on more than one account (cmeans, the credential-lockbox org). The owner is the script's argument (`OWNER` or `OWNER/REPO`), else `$GH_APP_OWNER`, else `origin`'s owner in the current directory; with none, the configured `INSTALLATION_ID`. An owner's installation is looked up with the JWT (`GET /repos/{owner}/{repo}/installation`, or `/orgs/{owner}/installation` then `/users/{owner}/installation`) and cached in `~/.local/state/claude-dev-gh/installations` (owner and id only). A cached id that no longer mints is looked up once more. An owner the app isn't installed for is an error when asked for by argument or `$GH_APP_OWNER`; when it only came from `origin` (an upstream clone), the configured installation is used, with a warning.
+3. POST to `https://api.github.com/app/installations/{id}/access_tokens` with the JWT as Bearer auth
+4. Extract the `token` field from the JSON response
+5. Print the token to stdout (callers capture it)
+
+`activate.sh` calls it with no argument, so the session's `GH_TOKEN` is for the owner of the repo it's started in. The git credential helper mints per push for the pushed repo's owner (the rendered config sets `credential.useHttpPath`, so git passes the repo path), falling back to `GH_TOKEN`; one session can push under two owners. `gh` calls use `GH_TOKEN`, so a `gh` call to another owner's repo needs `GH_TOKEN=$(get-token.sh OWNER/REPO) gh …`.
 
 ### Dependencies
 
@@ -78,7 +81,7 @@ No Python, no npm, no external packages. Pure shell.
 
 ### Token lifetime
 
-Installation tokens are valid for 1 hour. The script generates a fresh one on each invocation — no caching needed for typical Claude Code session lengths.
+Installation tokens are valid for 1 hour. The script generates a fresh one on each invocation; only the owner-to-installation map is cached, never a token.
 
 ## Claude Code Integration
 
