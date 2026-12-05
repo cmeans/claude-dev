@@ -104,7 +104,10 @@ The `APP_ID` in the email is replaced with the actual numeric app ID. This is Gi
 A wrapper script or shell hook sources `get-token.sh` and sets the environment:
 
 ```sh
-export GH_TOKEN=$(~/.claude/github-app/get-token.sh)
+# Mint first, then export: `export GH_TOKEN=$(…)` would hide a failed mint
+# (and an empty GH_TOKEN makes gh use the keyring account).
+t=$(~/.claude/github-app/get-token.sh) || return 1
+export GH_TOKEN="$t"
 export GIT_COMMITTER_NAME="claude-dev[bot]"
 export GIT_COMMITTER_EMAIL="APP_ID+claude-dev[bot]@users.noreply.github.com"
 export GIT_AUTHOR_NAME="claude-dev[bot]"
@@ -153,6 +156,6 @@ Chris's own commits (outside Claude Code) are unaffected — they continue using
 After setup, verify with:
 
 1. `github-app/get-token.sh` — should print a token starting with `ghs_`
-2. `GH_TOKEN=$(get-token.sh) gh api user` — should fail (app tokens can't access user endpoint, confirming it's an app token not a PAT)
-3. `GH_TOKEN=$(get-token.sh) gh api repos/cmeans/mcp-awareness` — should succeed
+2. `t=$(get-token.sh) && GH_TOKEN=$t gh api user` — should fail (app tokens can't access user endpoint, confirming it's an app token not a PAT). The `&&` matters: with `GH_TOKEN=$(get-token.sh) gh …`, a failed mint leaves `GH_TOKEN` empty, `gh` runs as the keyring account, and this step succeeds for the wrong reason.
+3. `t=$(get-token.sh) && GH_TOKEN=$t gh api repos/cmeans/mcp-awareness` — should succeed
 4. Create a test commit with bot identity, push, check GitHub shows "Verified" badge and bot avatar

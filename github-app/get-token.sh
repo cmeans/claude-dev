@@ -25,6 +25,10 @@ source "$SCRIPT_DIR/config"
 # Expand tilde in PRIVATE_KEY path
 PRIVATE_KEY="${PRIVATE_KEY/#\~/$HOME}"
 
+for tool in openssl curl jq; do
+  command -v "$tool" >/dev/null || { echo "Error: $tool is required" >&2; exit 1; }
+done
+
 if [[ ! -f "$PRIVATE_KEY" ]]; then
   echo "Error: Private key not found at $PRIVATE_KEY" >&2
   exit 1
@@ -110,7 +114,12 @@ TOKEN="$(printf '%s\n' "$BODY" | jq -r '.token // empty' 2>/dev/null || true)"
 
 if [[ "$STATUS" != 201 || -z "$TOKEN" ]]; then
   echo "Error: Failed to get an installation token for installation $installation${owner:+ ($owner)}: HTTP $STATUS" >&2
-  echo "$BODY" >&2
+  if [[ "$STATUS" == 201 ]]; then
+    # A 201 body holds a token: never print it (stderr can land in a transcript).
+    echo "The response held no readable token (body not shown: it may contain one)." >&2
+  else
+    echo "$BODY" >&2
+  fi
   if [[ "$STATUS" == 404 ]]; then
     echo "If the app was reinstalled, its installation id changed: update $source_var in github-app/config (a reinstall on cmeans changes both INSTALLATION_ID and its INSTALLATIONS entry)." >&2
   fi
