@@ -70,7 +70,7 @@ This file is safe to commit — it contains only IDs and a path, not secrets. Th
 4. Extract the `token` field from the JSON response
 5. Print the token to stdout (callers capture it)
 
-`activate.sh` calls it with no argument, so the session's `GH_TOKEN` is for the owner of the repo it's started in. The git credential helper mints per push for the pushed repo's owner (the rendered config sets `credential.useHttpPath`, so git passes the repo path), falling back to `GH_TOKEN`; one session can push under two owners. This covers https and `git@github.com:` origins (the rendered config's `pushInsteadOf` sends the latter over https); an `ssh://git@github.com/…` origin isn't rewritten, so its push goes over SSH and never reaches the helper (`bot-git-push.sh` normalizes it). `gh` calls use `GH_TOKEN`, so a `gh` call to another owner's repo needs `t=$(get-token.sh OWNER/REPO) && GH_TOKEN=$t gh …` (never `GH_TOKEN=$(…) gh …`, which runs `gh` as the keyring account when the mint fails).
+`activate.sh` calls it with no argument, so `GH_TOKEN` is for `$GH_APP_OWNER` if set, else for the owner of `origin` in the directory where `activate.sh` was last sourced (the configured cmeans installation when that directory has no github.com `origin`). Since Dev re-sources it in push calls and after a 401, that's not always the repo the session started in. The git credential helper mints per push for the pushed repo's owner (the rendered config sets `credential.useHttpPath`, so git passes the repo path), falling back to `GH_TOKEN`; one session can push under two owners. This covers https and `git@github.com:` origins (the rendered config's `pushInsteadOf` sends the latter over https); an `ssh://git@github.com/…` origin isn't rewritten, so its push goes over SSH and never reaches the helper (`bot-git-push.sh` normalizes it). `gh` calls use `GH_TOKEN`, so a `gh` call to another owner's repo needs `t=$(get-token.sh OWNER/REPO) && GH_TOKEN=$t gh …` (never `GH_TOKEN=$(…) gh …`, which runs `gh` as the keyring account when the mint fails).
 
 ### Dependencies
 
@@ -156,6 +156,6 @@ Chris's own commits (outside Claude Code) are unaffected — they continue using
 After setup, verify with:
 
 1. `github-app/get-token.sh` — should print a token starting with `ghs_`
-2. `t=$(get-token.sh) && GH_TOKEN=$t gh api user` — should fail (app tokens can't access user endpoint, confirming it's an app token not a PAT). The `&&` matters: with `GH_TOKEN=$(get-token.sh) gh …`, a failed mint leaves `GH_TOKEN` empty, `gh` runs as the keyring account, and this step succeeds for the wrong reason.
-3. `t=$(get-token.sh) && GH_TOKEN=$t gh api repos/cmeans/mcp-awareness` — should succeed
+2. `t=$(github-app/get-token.sh) && GH_TOKEN=$t gh api user` — should fail with `gh: Resource not accessible by integration (HTTP 403)`: app tokens can't access the user endpoint, which confirms it's an app token, not a PAT. Only that error counts: any other failure, such as the mint's own error, means `gh` never ran with a token. (With `GH_TOKEN=$(…) gh …`, a failed mint would instead run `gh` as the keyring account and print that user.)
+3. `t=$(github-app/get-token.sh) && GH_TOKEN=$t gh api repos/cmeans/mcp-awareness` — should succeed
 4. Create a test commit with bot identity, push, check GitHub shows "Verified" badge and bot avatar

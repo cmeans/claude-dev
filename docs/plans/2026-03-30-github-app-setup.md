@@ -242,7 +242,7 @@ Expected: prints a token starting with `ghs_`
 
 - [ ] **Step 2: Verify token scope — should NOT work for user endpoint**
 
-> Note (2026-12-05, #35): this dated plan keeps its original commands. Today use `t=$(github-app/get-token.sh) && GH_TOKEN=$t gh …` for Steps 2 and 3: with `GH_TOKEN=$(…) gh …` a failed mint runs `gh` as the keyring account (see `CLAUDE.md`, Bot identity).
+> Note (2026-12-05, #35): this dated plan keeps its original commands. Today use `t=$(github-app/get-token.sh) && GH_TOKEN=$t gh …` for Steps 2 and 3: with `GH_TOKEN=$(…) gh …` a failed mint runs `gh` as the keyring account (see `CLAUDE.md`, Bot identity). Step 2 then passes only on `gh: Resource not accessible by integration (HTTP 403)`, not on any error: a failed mint also exits non-zero.
 
 ```bash
 GH_TOKEN=$(github-app/get-token.sh) gh api user 2>&1
