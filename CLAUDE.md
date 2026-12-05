@@ -531,8 +531,9 @@ it and continue to read `~/.gitconfig` as the human.
   retry the same command. That is the **only** remedy; switching to
   the keyring account is wrong.
 
-- `GH_TOKEN` reaches only the repos of one owner: the one whose repo the
-  session started in (claude-dev#35). A `gh` call to another owner's repo
+- `GH_TOKEN` reaches only the repos of one owner: the owner of `origin`
+  where `activate.sh` was last sourced (cmeans when there's none)
+  (claude-dev#35). A `gh` call to another owner's repo
   fails with "Resource not accessible by integration"; run that call with a
   token for its owner: `t=$(~/github.com/cmeans/claude-dev/github-app/get-token.sh <owner>/<repo>) && GH_TOKEN=$t gh …`
   (never `GH_TOKEN=$(…) gh …`: a failed mint leaves `GH_TOKEN` empty, and `gh` then runs as the
