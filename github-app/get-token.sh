@@ -113,7 +113,11 @@ BODY="$(printf '%s\n' "$RESPONSE" | sed '$d')"
 TOKEN="$(printf '%s\n' "$BODY" | jq -r '.token // empty' 2>/dev/null || true)"
 
 if [[ "$STATUS" != 201 || -z "$TOKEN" ]]; then
-  echo "Error: Failed to get an installation token for installation $installation${owner:+ ($owner)}: HTTP $STATUS" >&2
+  # Name the owner only when the installation is that owner's: an unlisted owner from
+  # `origin` fell back to the configured installation, which isn't theirs.
+  label=""
+  [[ "$source_var" == INSTALLATIONS ]] && label=" ($owner)"
+  echo "Error: Failed to get an installation token for installation $installation$label: HTTP $STATUS" >&2
   if [[ "$STATUS" == 201 ]]; then
     # A 201 body holds a token: never print it (stderr can land in a transcript).
     echo "The response held no readable token (body not shown: it may contain one)." >&2
