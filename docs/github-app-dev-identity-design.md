@@ -70,7 +70,7 @@ This file is safe to commit — it contains only IDs and a path, not secrets. Th
 4. Extract the `token` field from the JSON response
 5. Print the token to stdout (callers capture it)
 
-`activate.sh` calls it with no argument, so the session's `GH_TOKEN` is for the owner of the repo it's started in. The git credential helper mints per push for the pushed repo's owner (the rendered config sets `credential.useHttpPath`, so git passes the repo path), falling back to `GH_TOKEN`; one session can push under two owners. `gh` calls use `GH_TOKEN`, so a `gh` call to another owner's repo needs `t=$(get-token.sh OWNER/REPO) && GH_TOKEN=$t gh …` (never `GH_TOKEN=$(…) gh …`, which runs `gh` as the keyring account when the mint fails).
+`activate.sh` calls it with no argument, so the session's `GH_TOKEN` is for the owner of the repo it's started in. The git credential helper mints per push for the pushed repo's owner (the rendered config sets `credential.useHttpPath`, so git passes the repo path), falling back to `GH_TOKEN`; one session can push under two owners. This covers https and `git@github.com:` origins (the rendered config's `pushInsteadOf` sends the latter over https); an `ssh://git@github.com/…` origin isn't rewritten, so its push goes over SSH and never reaches the helper (`bot-git-push.sh` normalizes it). `gh` calls use `GH_TOKEN`, so a `gh` call to another owner's repo needs `t=$(get-token.sh OWNER/REPO) && GH_TOKEN=$t gh …` (never `GH_TOKEN=$(…) gh …`, which runs `gh` as the keyring account when the mint fails).
 
 ### Dependencies
 
@@ -101,7 +101,7 @@ The `APP_ID` in the email is replaced with the actual numeric app ID. This is Gi
 
 ### Activation
 
-A wrapper script or shell hook sources `get-token.sh` and sets the environment:
+A wrapper script or shell hook sources `get-token.sh` and sets the environment. (This sketch is the original design: today's `github-app/activate.sh` runs `get-token.sh` from this repo and uses the rendered git config instead of the `GIT_*` variables, which it unsets.)
 
 ```sh
 # Mint first, then export: `export GH_TOKEN=$(…)` would hide a failed mint
