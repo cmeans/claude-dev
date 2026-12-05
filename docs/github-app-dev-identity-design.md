@@ -47,11 +47,12 @@ After creation and installation, note:
 - **App ID** — visible on the app's settings page (General tab, "About" section)
 - **Installation ID** — visible in the URL when configuring the installation (`/installations/NNNNN`)
 
-Store both in the claude-dev repo (`github-app/config`):
+Store them in the claude-dev repo (`github-app/config`), with each installation the bot may use in `INSTALLATIONS` (claude-dev#35):
 
 ```
 APP_ID=XXXXXX
 INSTALLATION_ID=YYYYYY
+INSTALLATIONS="owner:YYYYYY other-org:ZZZZZZ"
 PRIVATE_KEY=~/.claude/github-app/claude-dev.pem
 ```
 
@@ -64,9 +65,12 @@ This file is safe to commit — it contains only IDs and a path, not secrets. Th
 ### How it works
 
 1. Build a JWT (RS256-signed) with the App ID as `iss` claim, 10-minute expiry
-2. POST to `https://api.github.com/app/installations/{INSTALLATION_ID}/access_tokens` with the JWT as Bearer auth
-3. Extract the `token` field from the JSON response
-4. Print the token to stdout (callers capture it)
+2. Choose the installation by the owner of the repo being worked on (claude-dev#35): an installation's token reaches only its own account's repos, and the app is installed on more than one account (cmeans, the credential-lockbox org). The owner is the script's argument (`OWNER` or `OWNER/REPO`), else `$GH_APP_OWNER`, else `origin`'s owner in the current directory; with none, the configured `INSTALLATION_ID`. The owner must be listed in `github-app/config`'s `INSTALLATIONS` (owner:id pairs): the app is public, so any account can install it, and an unlisted owner gets no token. Asked for by argument or `$GH_APP_OWNER`, an unlisted owner is an error; when it only came from `origin` (an upstream clone), the configured installation is used, with a warning. A new account, or a reinstall (a new id), is a one-line change to `INSTALLATIONS` (a reinstall on cmeans changes `INSTALLATION_ID` too).
+3. POST to `https://api.github.com/app/installations/{id}/access_tokens` with the JWT as Bearer auth
+4. Extract the `token` field from the JSON response
+5. Print the token to stdout (callers capture it)
+
+`activate.sh` calls it with no argument, so `GH_TOKEN` is for `$GH_APP_OWNER` if set, else for the owner of `origin` in the directory where `activate.sh` was last sourced (the configured cmeans installation when that directory has no github.com `origin`). Since Dev re-sources it in push calls and after a 401, that's not always the repo the session started in. The git credential helper mints per push for the pushed repo's owner (the rendered config sets `credential.useHttpPath`, so git passes the repo path), falling back to `GH_TOKEN`; one session can push under two owners. This covers https and `git@github.com:` origins (the rendered config's `pushInsteadOf` sends the latter over https); an `ssh://git@github.com/…` origin isn't rewritten, so its push goes over SSH and never reaches the helper (`bot-git-push.sh` normalizes it). `gh` calls use `GH_TOKEN`, so a `gh` call to another owner's repo needs `t=$(get-token.sh OWNER/REPO) && GH_TOKEN=$t gh …` (never `GH_TOKEN=$(…) gh …`, which runs `gh` as the keyring account when the mint fails).
 
 ### Dependencies
 
@@ -78,7 +82,7 @@ No Python, no npm, no external packages. Pure shell.
 
 ### Token lifetime
 
-Installation tokens are valid for 1 hour. The script generates a fresh one on each invocation — no caching needed for typical Claude Code session lengths.
+Installation tokens are valid for 1 hour. The script generates a fresh one on each invocation; nothing is cached.
 
 ## Claude Code Integration
 
@@ -97,10 +101,13 @@ The `APP_ID` in the email is replaced with the actual numeric app ID. This is Gi
 
 ### Activation
 
-A wrapper script or shell hook sources `get-token.sh` and sets the environment:
+A wrapper script or shell hook sources `get-token.sh` and sets the environment. (This sketch is the original design: today's `github-app/activate.sh` runs `get-token.sh` from this repo and uses the rendered git config instead of the `GIT_*` variables, which it unsets.)
 
 ```sh
-export GH_TOKEN=$(~/.claude/github-app/get-token.sh)
+# Mint first, then export: `export GH_TOKEN=$(…)` would hide a failed mint
+# (and an empty GH_TOKEN makes gh use the keyring account).
+t=$(~/.claude/github-app/get-token.sh) || return 1
+export GH_TOKEN="$t"
 export GIT_COMMITTER_NAME="claude-dev[bot]"
 export GIT_COMMITTER_EMAIL="APP_ID+claude-dev[bot]@users.noreply.github.com"
 export GIT_AUTHOR_NAME="claude-dev[bot]"
@@ -124,7 +131,7 @@ Chris's own commits (outside Claude Code) are unaffected — they continue using
 
 | Path | Purpose |
 |------|---------|
-| `claude-dev/github-app/config` | App ID, Installation ID, key path (committed) |
+| `claude-dev/github-app/config` | App ID, default Installation ID, the allowed installations (`INSTALLATIONS`), key path (committed) |
 | `~/.claude/github-app/claude-dev.pem` | RSA private key (chmod 600, NOT in repo) |
 | `claude-dev/github-app/get-token.sh` | Token generation script (chmod 755, committed) |
 | `claude-dev/.gitignore` | Prevents accidental commit of secrets |
@@ -149,6 +156,6 @@ Chris's own commits (outside Claude Code) are unaffected — they continue using
 After setup, verify with:
 
 1. `github-app/get-token.sh` — should print a token starting with `ghs_`
-2. `GH_TOKEN=$(get-token.sh) gh api user` — should fail (app tokens can't access user endpoint, confirming it's an app token not a PAT)
-3. `GH_TOKEN=$(get-token.sh) gh api repos/cmeans/mcp-awareness` — should succeed
+2. `t=$(github-app/get-token.sh) && GH_TOKEN=$t gh api user` — should fail with `gh: Resource not accessible by integration (HTTP 403)`: app tokens can't access the user endpoint, which confirms it's an app token, not a PAT. Only that error counts: any other failure, such as the mint's own error, means `gh` never ran with a token. (With `GH_TOKEN=$(…) gh …`, a failed mint would instead run `gh` as the keyring account and print that user.)
+3. `t=$(github-app/get-token.sh) && GH_TOKEN=$t gh api repos/cmeans/mcp-awareness` — should succeed
 4. Create a test commit with bot identity, push, check GitHub shows "Verified" badge and bot avatar
