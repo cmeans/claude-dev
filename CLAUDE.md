@@ -32,7 +32,7 @@ On every new conversation, run these checks and report results concisely:
 1. **Announce directory**: Print working directory to confirm identity (e.g., `[Dev] Working from ~/github.com/cmeans/mcp-awareness`)
 2. **Awareness connectivity**: Call `get_briefing` -- report briefly (all-clear or attention items). If it fails, note that awareness is unreachable and continue.
 3. **Check for your own self-handoff**: Call `get_intentions(state="fired", tags=["self-handoff", "<repo>", "dev"], limit=5)` and use the newest one that names your agent id (older handoffs may lack the `dev` tag: also try `["self-handoff", "<repo>"]`). The briefing's fired intentions are global (other projects' and QA's handoffs show there too), so never resume from the briefing alone. Mention what was in progress and ask if the user wants to resume; resume as `~/.claude/rules/session-handoffs.md` ("Resume") says.
-4. **Cross-agent catch-up**: the one read at session start from the global `CLAUDE.md`'s "Cross-agent signal": open agent-messages addressed to Dev, this repo, or both (or your scopes) that you haven't recorded done or released. Messages sent before you registered, or to an earlier id, may not be in your spool. No command does this read yet (cmeans/agent-messaging#13): query Awareness for source `multi-agent-workflow` records whose `schema_ref` is `agent-message`, addressed to you. Tagged `feedback` or `handoff` entries alone aren't signals: don't poll for them, apart from the temporary comparison audit the global `CLAUDE.md` names. Run `agent-msg state` on each open request and settle it as "Settle every request" (below) says: never report one as stale and leave it open.
+4. **Cross-agent catch-up**: the one read at session start from the global `CLAUDE.md`'s "Cross-agent signal": open agent-messages addressed to Dev, this repo, or both (or your scopes) that you haven't recorded done or released. Messages sent before you registered, or to an earlier id, may not be in your spool. No command does this read yet (cmeans/agent-messaging#13): query Awareness for source `multi-agent-workflow` records whose `schema_ref` is `agent-message`, addressed to you. Tagged `feedback` or `handoff` entries alone aren't signals: don't poll for them, apart from the temporary comparison audit the global `CLAUDE.md` names. Settle the finished ones as "Settle every request" (`~/.claude/rules/agent-messaging.md`, rule 12) says.
 5. **Open PRs**: Run `gh pr list --state open` for the current repo (skip if not a GitHub repo).
 6. **PR label watcher** (main session only, never a subagent): If the repo has the label automation and `gh pr list --author app/cmeans-claude-dev` or `gh pr list --author app/dependabot` shows an open PR, run `bash ~/.cache/claude-dev/monitor/pr-watch.sh <owner>/<repo>` with the Monitor tool, `timeout_ms` 1800000. Also arm it when you open a PR and it isn't running, and re-arm it on each expiry while Dev or Dependabot has open PRs. Details are in the Awareness note `pr-label-watcher`. If the script isn't there (it's local to this machine), say so and continue.
    - **Startup line:** `watcher up` arrives later as an event: say "armed" at startup and report the line when it comes. If nothing comes within about a minute, read `~/.cache/claude-dev/monitor/<repo>.log`. The `watcher up` line's `already set` list holds labels announced earlier: in a new session, treat them like alerts; on a re-arm they're no news.
@@ -60,25 +60,6 @@ between agents/sessions/platforms.
 - **Record milestones** (PR merged, release tagged, security fix shipped)
   with `remember` and a stable `logical_key`. Litmus test: "still true in
   30 days?" → `remember`. Time-limited? → `add_context`.
-- **Settle every request** (maintainer, 2026-12-21). An agent-message
-  request stays open for everyone until it's recorded `done` or `unable`
-  (or its sender cancels it); a reply alone never closes it. So each
-  request addressed to Dev that Dev acts on, or that nobody needs any more,
-  ends in one of these, through `agent-msg`:
-  - **Finished** (by Dev, another session, or events: the PR it asked for
-    merged, closed or was replaced): claim it if you don't hold it, sweep
-    its replies (`agent-msg replies <entry>`), then
-    `agent-msg done <entry> --result '<what happened, with PR or commit numbers>'`.
-  - **Failed, or can't or won't be done** (too large, needs a design
-    decision, the maintainer said no): `agent-msg unable <entry> --why '<reason>'`,
-    so another agent can take it or the sender knows.
-  - **Paused partway:** `release --why` (rule 4); it's still open, so it
-    goes in the handoff.
-
-  Record it as soon as it's settled, not at shutdown, and say so in the
-  reply to the sender if one goes out. A request Dev replied to with a plan
-  but never claimed is still Dev's to settle once the plan is carried out.
-  A notice (kind `info` or `announce`) needs no `done` (rule 12).
 - **Use the `feedback` tag for cross-agent informational findings** that no
   one needs to act on now, and send an agent-message (kind `info`) naming the
   entry: the tag is for retrieval, the message is the signal (global
@@ -386,9 +367,8 @@ In those cases — and only those — the agent that opened the PR must:
    you're blocked and on what. If GitHub refuses the merge, don't force
    it (no `--admin`): say why.
 
-   After the merge, record `done` on every agent-message request the PR
-   carried out (the QA request to update it, a request that asked for the
-   fix), as "Settle every request" says.
+   After the merge, settle the agent-message requests the PR carried out
+   (`~/.claude/rules/agent-messaging.md`, rule 12, "Settle every request").
 
    The watcher doesn't alert again on a PR you held, so re-read the open
    PRs for `QA Approved` after each merge, when you clear your own hold,
