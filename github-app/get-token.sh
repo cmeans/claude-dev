@@ -4,11 +4,14 @@
 #
 # Usage: get-token.sh [OWNER | OWNER/REPO]
 #
+# OWNER/REPO gives a token for that repo only. OWNER, or no argument, gives one for every
+# repo the app can reach on that account: ask for it only for work across repos (#38).
+#
 # The app is installed on more than one account (cmeans, the credential-lockbox org),
 # and an installation's token reaches only that account's repos (#35). So the
 # installation is chosen by the owner of the repo being worked on:
 #   1. the argument, if given;
-#   2. else $GH_APP_OWNER;
+#   2. else $GH_APP_OWNER (the same two forms);
 #   3. else the owner of `origin` in the current directory, if it's on github.com;
 #   4. else the configured INSTALLATION_ID (the cmeans installation), as before.
 # The owner must be one of config's INSTALLATIONS (owner:id pairs). The app is public,
@@ -51,10 +54,12 @@ if [[ -z "$target" ]]; then
   fi
 fi
 
-owner="${target%%/*}"
+owner="${target%%/*}" repo=""
 if [[ -n "$target" ]]; then
-  repo=""
-  [[ "$target" == */* ]] && repo="${target#*/}"
+  if [[ "$target" == */* ]]; then
+    repo="${target#*/}"
+    repo="${repo%.git}"   # as in a clone URL; no repo's name ends in .git
+  fi
   # GitHub's rules: an owner is 1-39 letters, digits or hyphens; a repo name letters,
   # digits, '.', '_', '-', and never '.' or '..'.
   if ! [[ "$owner" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ ]] \
@@ -100,10 +105,15 @@ SIGNATURE=$(printf '%s.%s' "$HEADER" "$PAYLOAD" | \
   openssl dgst -sha256 -sign "$PRIVATE_KEY" -binary | b64url)
 JWT="${HEADER}.${PAYLOAD}.${SIGNATURE}"
 
+# A repo limits the token to that repo. Its name passed the check above, so it needs no
+# JSON escaping. (The array is never empty: bash before 4.4 refuses to expand one under -u.)
+request=(-X POST)
+[[ -z "$repo" ]] || request+=(-H "Content-Type: application/json" --data "{\"repositories\":[\"$repo\"]}")
+
 # The JWT goes to curl on stdin (-H @-), never as an argument. printf is a bash builtin, so
 # the JWT isn't in a command line there either. curl is last, so its failure is the pipe's.
 RESPONSE=$(printf 'Authorization: Bearer %s\n' "$JWT" | \
-  curl -sS --max-time 20 -X POST -w '\n%{http_code}' \
+  curl -sS --max-time 20 "${request[@]}" -w '\n%{http_code}' \
   -H @- \
   -H "Accept: application/vnd.github+json" \
   -H "X-GitHub-Api-Version: 2022-11-28" \
@@ -119,7 +129,7 @@ if [[ "$STATUS" != 201 || -z "$TOKEN" ]]; then
   # Name the owner only when the installation is that owner's: an unlisted owner from
   # `origin` fell back to the configured installation, which isn't theirs.
   label=""
-  [[ "$source_var" == INSTALLATIONS ]] && label=" ($owner)"
+  [[ "$source_var" == INSTALLATIONS ]] && label=" ($owner${repo:+/$repo})"
   echo "Error: Failed to get an installation token for installation $installation$label: HTTP $STATUS" >&2
   if [[ "$STATUS" == 201 ]]; then
     # A 201 body holds a token: never print it (stderr can land in a transcript).
@@ -129,6 +139,9 @@ if [[ "$STATUS" != 201 || -z "$TOKEN" ]]; then
   fi
   if [[ "$STATUS" == 404 ]]; then
     echo "If the app was reinstalled, its installation id changed: update $source_var in github-app/config (a reinstall on cmeans changes both INSTALLATION_ID and its INSTALLATIONS entry)." >&2
+  fi
+  if [[ "$STATUS" == 422 && -n "$repo" ]]; then
+    echo "Either the app isn't installed on $owner/$repo, or that isn't the repo's current name." >&2
   fi
   exit 1
 fi

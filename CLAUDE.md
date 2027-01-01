@@ -538,7 +538,7 @@ it and continue to read `~/.gitconfig` as the human.
   where `activate.sh` was last sourced (cmeans when there's none)
   (claude-dev#35). A `gh` call to another owner's repo
   fails with "Resource not accessible by integration"; run that call with a
-  token for its owner: `t=$(~/github.com/cmeans/claude-dev/github-app/get-token.sh <owner>/<repo>) && GH_TOKEN=$t gh …`
+  token for that repo: `t=$(~/github.com/cmeans/claude-dev/github-app/get-token.sh <owner>/<repo>) && GH_TOKEN=$t gh …`
   (never `GH_TOKEN=$(…) gh …`: a failed mint leaves `GH_TOKEN` empty, and `gh` then runs as the
   keyring's `cmeans`).
   Pushes need nothing: the credential helper picks the owner per push. An
