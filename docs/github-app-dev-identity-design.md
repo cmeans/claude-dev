@@ -75,7 +75,7 @@ This file is safe to commit — it contains only IDs and a path, not secrets. Th
 ### Dependencies
 
 - `openssl` (for RS256 signing — available on all systems)
-- `curl` (for GitHub API call)
+- `curl` 7.55 or later (for GitHub API call; `get-token.sh` uses `-H @-`)
 - `jq` (for JSON parsing — already installed on Fedora workstation)
 
 No Python, no npm, no external packages. Pure shell.
