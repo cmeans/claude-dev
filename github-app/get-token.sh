@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Generate a short-lived GitHub App installation token. Prints the token to stdout.
-# Requires: openssl, curl, jq.
+# Requires: openssl, curl 7.55+ (for -H @-), jq.
 #
 # Usage: get-token.sh [OWNER | OWNER/REPO]
 #
@@ -100,8 +100,11 @@ SIGNATURE=$(printf '%s.%s' "$HEADER" "$PAYLOAD" | \
   openssl dgst -sha256 -sign "$PRIVATE_KEY" -binary | b64url)
 JWT="${HEADER}.${PAYLOAD}.${SIGNATURE}"
 
-RESPONSE=$(curl -sS --max-time 20 -X POST -w '\n%{http_code}' \
-  -H "Authorization: Bearer $JWT" \
+# The JWT goes to curl on stdin (-H @-), never as an argument. printf is a bash builtin, so
+# the JWT isn't in a command line there either. curl is last, so its failure is the pipe's.
+RESPONSE=$(printf 'Authorization: Bearer %s\n' "$JWT" | \
+  curl -sS --max-time 20 -X POST -w '\n%{http_code}' \
+  -H @- \
   -H "Accept: application/vnd.github+json" \
   -H "X-GitHub-Api-Version: 2022-11-28" \
   "https://api.github.com/app/installations/${installation}/access_tokens") || {
