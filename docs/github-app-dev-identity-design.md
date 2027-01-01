@@ -66,11 +66,24 @@ This file is safe to commit — it contains only IDs and a path, not secrets. Th
 
 1. Build a JWT (RS256-signed) with the App ID as `iss` claim, 10-minute expiry
 2. Choose the installation by the owner of the repo being worked on (claude-dev#35): an installation's token reaches only its own account's repos, and the app is installed on more than one account (cmeans, the credential-lockbox org). The owner is the script's argument (`OWNER` or `OWNER/REPO`), else `$GH_APP_OWNER`, else `origin`'s owner in the current directory; with none, the configured `INSTALLATION_ID`. The owner must be listed in `github-app/config`'s `INSTALLATIONS` (owner:id pairs): the app is public, so any account can install it, and an unlisted owner gets no token. Asked for by argument or `$GH_APP_OWNER`, an unlisted owner is an error; when it only came from `origin` (an upstream clone), the configured installation is used, with a warning. A new account, or a reinstall (a new id), is a one-line change to `INSTALLATIONS` (a reinstall on cmeans changes `INSTALLATION_ID` too).
-3. POST to `https://api.github.com/app/installations/{id}/access_tokens` with the JWT as Bearer auth
+3. POST to `https://api.github.com/app/installations/{id}/access_tokens` with the JWT as Bearer auth. Given `OWNER/REPO`, the request names that repo (`{"repositories":["REPO"]}`), so the token reaches only it (claude-dev#38). Given `OWNER`, or nothing, it names none, and the token reaches every repo of that installation
 4. Extract the `token` field from the JSON response
 5. Print the token to stdout (callers capture it)
 
-`activate.sh` calls it with no argument, so `GH_TOKEN` is for `$GH_APP_OWNER` if set, else for the owner of `origin` in the directory where `activate.sh` was last sourced (the configured cmeans installation when that directory has no github.com `origin`). Since Dev re-sources it in push calls and after a 401, that's not always the repo the session started in. The git credential helper mints per push for the pushed repo's owner (the rendered config sets `credential.useHttpPath`, so git passes the repo path), falling back to `GH_TOKEN`; one session can push under two owners. This covers https and `git@github.com:` origins (the rendered config's `pushInsteadOf` sends the latter over https); an `ssh://git@github.com/…` origin isn't rewritten, so its push goes over SSH and never reaches the helper (`bot-git-push.sh` normalizes it). `gh` calls use `GH_TOKEN`, so a `gh` call to another owner's repo needs `t=$(get-token.sh OWNER/REPO) && GH_TOKEN=$t gh …` (never `GH_TOKEN=$(…) gh …`, which runs `gh` as the keyring account when the mint fails).
+`activate.sh` calls it with no argument, so `GH_TOKEN` is for `$GH_APP_OWNER` if set, else for the owner of `origin` in the directory where `activate.sh` was last sourced (the configured cmeans installation when that directory has no github.com `origin`). Since Dev re-sources it in push calls and after a 401, that's not always the repo the session started in. The git credential helper mints per push, for the pushed repo only (the rendered config sets `credential.useHttpPath`, so git passes the repo path), falling back to `GH_TOKEN`; one session can push under two owners. This covers https and `git@github.com:` origins (the rendered config's `pushInsteadOf` sends the latter over https); an `ssh://git@github.com/…` origin isn't rewritten, so its push goes over SSH and never reaches the helper (`bot-git-push.sh` normalizes it). `gh` calls use `GH_TOKEN`, so a `gh` call to another owner's repo needs `t=$(get-token.sh OWNER/REPO) && GH_TOKEN=$t gh …` (never `GH_TOKEN=$(…) gh …`, which runs `gh` as the keyring account when the mint fails).
+
+What each call gets:
+
+| Call | The token reaches |
+|---|---|
+| `get-token.sh OWNER/REPO` | that repo |
+| `get-token.sh OWNER` | every repo of that owner's installation: the deliberate way to ask for a wide token |
+| `get-token.sh` with no argument, and so `activate.sh` | every repo of the installation chosen as in step 2 (one repo if `$GH_APP_OWNER` is set to `OWNER/REPO`) |
+| a push through the credential helper | the pushed repo; if that mint fails, or git sends no `OWNER/REPO` path, whatever `GH_TOKEN` reaches |
+
+So a session's own `GH_TOKEN` is still wide: with it, `gh` can write to every repo of that installation. Narrowing it is a separate step, and wouldn't confine the session: `get-token.sh` and the helper mint for any repo of a listed owner. A one-repo token limits what that token can do if it's leaked or used on the wrong repo.
+
+A renamed repo needs its current name. GitHub refuses to mint for the old one (HTTP 422), so a push to an old URL uses `GH_TOKEN`, with a warning.
 
 ### Dependencies
 
@@ -134,6 +147,7 @@ Chris's own commits (outside Claude Code) are unaffected — they continue using
 | `claude-dev/github-app/config` | App ID, default Installation ID, the allowed installations (`INSTALLATIONS`), key path (committed) |
 | `~/.claude/github-app/claude-dev.pem` | RSA private key (chmod 600, NOT in repo) |
 | `claude-dev/github-app/get-token.sh` | Token generation script (chmod 755, committed) |
+| `claude-dev/tests/test-github-app-tokens.sh` | Offline tests of which repos each call asks for |
 | `claude-dev/.gitignore` | Prevents accidental commit of secrets |
 
 ### .gitignore
@@ -146,7 +160,7 @@ Chris's own commits (outside Claude Code) are unaffected — they continue using
 ## Security
 
 - Private key stored with 600 permissions in `~/.claude/github-app/`
-- Installation tokens are short-lived (1 hour) and scoped to the installed repos
+- Installation tokens are short-lived (1 hour) and scoped to the installed repos, or to one repo when asked for one (`get-token.sh OWNER/REPO`, and a push, unless its mint fails and it falls back to `GH_TOKEN`)
 - The private key never leaves the workstation
 - The app has minimal permissions (Contents + PRs only)
 - `.claude/github-app/` is not inside any git repo

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Git credential helper for cmeans-claude-dev[bot].
 # On "get" for github.com (or api.github.com), returns a token for the pushed
-# repo's owner, minted by get-token.sh from the path git sends (useHttpPath), or
-# $GH_TOKEN when there's no path or that mint fails. Stays silent for
+# repo only, minted by get-token.sh from the path git sends (useHttpPath), or
+# $GH_TOKEN when there's no owner/repo path or that mint fails. Stays silent for
 # every other host so the normal helper chain (e.g. ``credential.helper=store``)
 # can respond for non-GitHub remotes.
 #
@@ -37,19 +37,24 @@ case "$OP" in
     if [[ "$HOST_ONLY" == "github.com" ]] || [[ "$HOST_ONLY" == "api.github.com" ]]; then
       # $GH_TOKEN reaches only the repos of the owner it was minted for (#35). With
       # credential.useHttpPath (git-global.config), git sends the repo's path, so a push
-      # gets a token for that repo's owner: one session can push under two owners.
+      # gets a token for that repo alone (#38): one session can push under two owners.
       # If that mint fails, fall back to $GH_TOKEN, as before.
       TOKEN=""
       if [[ "$URLPATH" =~ ^/?([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)/?$ ]]; then
         OWNER="${BASH_REMATCH[1]}"
-        # With an explicit owner, get-token.sh writes nothing to stderr on success, so the
+        # A wiki (<repo>.wiki.git) is pushed with its repo's token.
+        REPO="${BASH_REMATCH[2]%.git}"; REPO="${REPO%.wiki}"
+        # With an explicit repo, get-token.sh writes nothing to stderr on success, so the
         # combined output is the token alone; on failure it's the error. Nothing touches disk.
-        if OUT="$("$(dirname "$0")/get-token.sh" "$OWNER/${BASH_REMATCH[2]%.git}" 2>&1 </dev/null)"; then
+        if OUT="$("$(dirname "$0")/get-token.sh" "$OWNER/$REPO" 2>&1 </dev/null)"; then
           TOKEN="${OUT##*$'\n'}"
         elif [[ "$OUT" != *"isn't in github-app/config's INSTALLATIONS"* ]]; then
-          # A listed owner whose mint failed: say so, since the fallback token is for
-          # another owner and the push will likely be refused (unlisted owners stay quiet).
-          echo "bot credential helper: can't mint a token for $OWNER (${OUT%%$'\n'*}); trying \$GH_TOKEN" >&2
+          # A listed owner whose mint failed: say so, since the fallback token may be for
+          # another owner, and the push then refused (unlisted owners stay quiet). The
+          # error's first line says what failed, and its last what to check, if it has one.
+          WHY="${OUT%%$'\n'*}"
+          [[ "$OUT" != *": HTTP 404"* && "$OUT" != *": HTTP 422"* ]] || WHY="$WHY. ${OUT##*$'\n'}"
+          echo "bot credential helper: can't mint a token for $OWNER/$REPO ($WHY); trying \$GH_TOKEN" >&2
         fi
       fi
       TOKEN="${TOKEN:-${GH_TOKEN:-}}"
