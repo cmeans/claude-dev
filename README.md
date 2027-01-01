@@ -14,6 +14,10 @@ claude --add-dir ~/github.com/cmeans/claude-dev
 
 This loads the Developer role alongside your project's own `CLAUDE.md`. Use the alias `claude-dev` if configured.
 
+## Tips
+
+[Tips and tricks](docs/tips.md) for working with Claude Code sessions.
+
 ## Companion
 
 The QA counterpart is [claude-qa](https://github.com/cmeans/claude-qa) — a separate role for independent code review and testing.
